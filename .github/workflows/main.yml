@@ -1,9 +1,11 @@
-name: Build APK from SinucaKotlin.zip
+name: Build Sinuca Premium APK
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+    paths:
+      - 'SinucaKotlin.zip'
+      - '.github/workflows/android.yml'
   workflow_dispatch:
 
 permissions:
@@ -21,38 +23,39 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Check and extract ZIP
+      - name: Extract Kotlin project from ZIP
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="SinucaKotlin.zip"
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "::error::SinucaKotlin.zip precisa estar na raiz do repositório."
+          test -f SinucaKotlin.zip || {
+            echo "::error::SinucaKotlin.zip não está na raiz do repositório."
             exit 1
-          fi
+          }
           mkdir -p extracted
-          unzip -q "$ZIP_FILE" -d extracted
-          SETTINGS_FILE="$(find extracted -name settings.gradle.kts -type f -print -quit)"
-          if [ -z "$SETTINGS_FILE" ]; then
+          unzip -q SinucaKotlin.zip -d extracted
+          SETTINGS_FILE="$(find extracted -type f -name settings.gradle.kts -print -quit)"
+          test -n "$SETTINGS_FILE" || {
             echo "::error::Não encontrei settings.gradle.kts dentro do ZIP."
             exit 1
-          fi
+          }
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Projeto extraído em: $PROJECT_DIR"
+          echo "Projeto encontrado: $PROJECT_DIR"
 
       - name: Build debug APK
-        run: gradle -p "$PROJECT_DIR" assembleDebug
+        run: gradle -p "$PROJECT_DIR" --no-daemon assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Sinuca-APK-debug
+          name: Sinuca-Premium-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
