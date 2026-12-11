@@ -1,10 +1,11 @@
-name: Build Sinuca Premium APK
+name: Build Sinuca APK
 
 on:
   push:
     branches: [main]
     paths:
       - 'SinucaKotlin.zip'
+      - '.github/workflows/main.yml'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
@@ -14,48 +15,74 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # IMPORTANTE: sem cache: gradle aqui.
+      # O projeto ainda está dentro do ZIP neste ponto.
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
-      - name: Set up Gradle
+      - name: Extract Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ ! -f "SinucaKotlin.zip" ]; then
+            echo "::error::SinucaKotlin.zip não foi encontrado na raiz do repositório."
+            exit 1
+          fi
+
+          mkdir -p extracted
+          unzip -q SinucaKotlin.zip -d extracted
+
+          SETTINGS_FILE="$(find extracted -type f -name settings.gradle.kts -print -quit)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "::error::Não encontrei settings.gradle.kts dentro do ZIP."
+            echo "Confira se o ZIP contém a pasta do projeto Android."
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Projeto Android localizado em: $PROJECT_DIR"
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "::error::Não encontrei app/build.gradle.kts dentro do projeto."
+            exit 1
+          fi
+
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Extract Kotlin project from ZIP
+      - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
-          test -f SinucaKotlin.zip || {
-            echo "::error::SinucaKotlin.zip não está na raiz do repositório."
-            exit 1
-          }
-          mkdir -p extracted
-          unzip -q SinucaKotlin.zip -d extracted
-          SETTINGS_FILE="$(find extracted -type f -name settings.gradle.kts -print -quit)"
-          test -n "$SETTINGS_FILE" || {
-            echo "::error::Não encontrei settings.gradle.kts dentro do ZIP."
-            exit 1
-          }
-          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Projeto encontrado: $PROJECT_DIR"
+          gradle -p "$PROJECT_DIR" --no-daemon clean assembleDebug
 
-      - name: Build debug APK
-        run: gradle -p "$PROJECT_DIR" --no-daemon assembleDebug
+      - name: Check APK
+        shell: bash
+        run: |
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$APK" ]; then
+            echo "::error::O APK não foi gerado."
+            exit 1
+          fi
+          ls -lh "$APK"
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Sinuca-Premium-APK
+          name: Sinuca-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+          
