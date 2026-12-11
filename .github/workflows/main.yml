@@ -1,0 +1,54 @@
+name: Build Android APK from uploaded ZIP
+
+on:
+  push:
+    paths:
+      - 'SinucaKotlin.zip'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar arquivos do repositório
+        uses: actions/checkout@v4
+
+      - name: Preparar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Instalar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extrair projeto Kotlin do ZIP
+        shell: bash
+        run: |
+          test -f SinucaKotlin.zip || {
+            echo "ERRO: SinucaKotlin.zip não foi encontrado na raiz do repositório."
+            exit 1
+          }
+          mkdir -p extracted
+          unzip -q SinucaKotlin.zip -d extracted
+          PROJECT_DIR="$(find extracted -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERRO: não encontrei settings.gradle.kts dentro do ZIP."
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Projeto encontrado em: $PROJECT_DIR"
+
+      - name: Compilar APK de debug
+        run: gradle -p "$PROJECT_DIR" assembleDebug
+
+      - name: Publicar APK como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: sinuca-local-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          
